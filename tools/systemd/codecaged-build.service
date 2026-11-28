@@ -1,0 +1,17 @@
+# Development / self-hosting only, not part of the app. Example unit for a self-hosted build machine (the CI workflow does the same on GitHub).
+# Adjust User=, paths and GPG_KEY to your setup.
+[Unit]
+Description=Check for a new VSCode release, verify it and publish Code Caged
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Unprivileged build user that owns the sources, the signing key and the repo.
+User=claude
+WorkingDirectory=/home/claude/codecaged
+Environment=REPO=/srv/codecaged/repo
+Environment=GPG_KEY=A6C2961FADBB8D1C7C2B4865FA4649612CD20008
+# Via bash: SELinux does not let systemd exec a script labelled user_home_t directly.
+ExecStart=/usr/bin/bash /home/claude/codecaged/build.sh
+Nice=10

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.davidedg.CodeCaged</id>
+  <name>Code Caged</name>
+  <summary>Visual Studio Code in a hardened Flatpak sandbox</summary>
+  <developer id="io.github.davidedg">
+    <name>davidedg</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary=https://code.visualstudio.com/license</project_license>
+  <description>
+    <p>
+      Runs the official Microsoft build of Visual Studio Code with a minimal set of
+      Flatpak permissions, to limit what a compromised extension running locally can reach.
+      Intended mainly as a Remote-SSH client.
+    </p>
+    <p>Granted: network, Wayland display, GPU render node, the app's own private data directory.</p>
+    <p>
+      Not granted: your home directory and host files, X11, audio and microphone, webcam and other
+      devices, the SSH/GPG agents, the desktop keyring, and the D-Bus session bus beyond desktop portals.
+    </p>
+    <p>
+      Follows Microsoft's official releases in real time: new versions are picked up automatically
+      within hours of Microsoft publishing them, after verifying Microsoft's package signature,
+      instead of waiting for a manual repackaging.
+    </p>
+    <p>
+      VSCode is downloaded from Microsoft at install time and verified by checksum; it is not
+      redistributed by this package. Not affiliated with or endorsed by Microsoft.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.davidedg.CodeCaged.desktop</launchable>
+  <url type="homepage">https://github.com/davidedg/codecaged</url>
+  <url type="bugtracker">https://github.com/davidedg/codecaged/issues</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Development</category>
+    <category>IDE</category>
+  </categories>
+</component>

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Code Caged - URL Handler
+Exec=code --open-url %U
+Icon=io.github.davidedg.CodeCaged
+NoDisplay=true
+StartupNotify=true
+MimeType=x-scheme-handler/vscode;

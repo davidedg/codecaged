@@ -1,0 +1,92 @@
+# Code Caged — the official Visual Studio Code build in a hardened Flatpak sandbox.
+#
+# Goal: run Microsoft's VSCode with the smallest useful set of permissions, mainly
+# as a Remote-SSH client. Extensions running in the local extension host get:
+# network, Wayland, GPU render node, and the app's own private data dir
+# (~/.var/app/<app-id>). Nothing else from the host.
+#
+# VSCode itself is NOT stored in this Flatpak: it is "extra-data", downloaded
+# from Microsoft at install/update time, verified against the sha256/size below
+# and extracted into /app/extra by apply_extra. update-manifest.py bumps the
+# URL/sha256/size after verifying Microsoft's RPM signature.
+#
+# Not affiliated with or endorsed by Microsoft. "Visual Studio Code" is a
+# trademark of Microsoft Corporation.
+app-id: io.github.davidedg.CodeCaged
+# The Sdk (not Platform) is used as runtime, like Flathub's VSCode: it provides git and
+# the usual developer tooling that VSCode's built-in extensions expect locally.
+runtime: org.freedesktop.Sdk
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: '26.08'
+command: code
+separate-locales: false
+
+finish-args:
+  # --- the whole permission set (keep it short) ---
+  - --share=network        # Remote-SSH, marketplace
+  - --socket=wayland       # display (no X11, no fallback-x11, no ipc)
+  - --device=dri           # GPU rendering only (no --device=all: no snd/video/input)
+  # Map dotfiles that VSCode/ssh expect in $HOME into the app's private dir
+  # (~/.var/app/io.github.davidedg.CodeCaged/<name>); without this they would be
+  # recreated empty at every start, because the sandbox has no access to the real $HOME:
+  #   .vscode         extensions, argv.json                       (product.json dataFolderName)
+  #   .vscode-shared  shared state DB: workspace trust, ...       (product.json sharedDataFolderName)
+  #   .copilot        Copilot / agent sessions and plugins
+  #   .ssh            dedicated ssh config/keys/known_hosts
+  - --persist=.vscode
+  - --persist=.vscode-shared
+  - --persist=.copilot
+  - --persist=.ssh
+  # The host's agent socket is not exposed; drop the dangling variable too so ssh
+  # inside the sandbox uses only the keys in the app's private ~/.ssh.
+  - --unset-env=SSH_AUTH_SOCK
+  # Intentionally absent: --filesystem=*, --socket=pulseaudio/x11/ssh-auth/gpg-agent,
+  # --talk-name=* (only portals are reachable), --system-talk-name=*, --allow=devel.
+
+modules:
+  - name: codecaged
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 code.sh /app/bin/code
+      - install -Dm755 apply_extra /app/bin/apply_extra
+      - install -Dm644 io.github.davidedg.CodeCaged.desktop -t /app/share/applications
+      - install -Dm644 io.github.davidedg.CodeCaged-url-handler.desktop -t /app/share/applications
+      - install -Dm644 io.github.davidedg.CodeCaged.svg -t /app/share/icons/hicolor/scalable/apps
+      - install -Dm644 io.github.davidedg.CodeCaged.metainfo.xml -t /app/share/metainfo
+    sources:
+      - type: extra-data
+        filename: code.rpm
+        only-arches: [x86_64]
+        url: https://vscode.download.prss.microsoft.com/dbazure/download/stable/661626d0e72f97806550790a98fb87116c9db825/code-1.148.0-1795526106.el8.x86_64.rpm
+        sha256: ec85173fcf8fd244badb045995ba260bea224831145d317188b2aa165363995f
+        size: 409599447
+        # Also understood by flatpak-external-data-checker (Flathub tooling).
+        x-checker-data:
+          type: json
+          url: https://update.code.visualstudio.com/api/update/linux-rpm-x64/stable/latest
+          version-query: .productVersion
+          url-query: .url
+      - type: script
+        dest-filename: apply_extra
+        commands:
+          # Runs at install/update time inside /app/extra, with the runtime's tools.
+          - bsdtar -xf code.rpm ./usr/share/code
+          - mv usr/share/code vscode
+          - rm -rf usr code.rpm
+          # Electron derives the Wayland app_id from package.json "desktopName" (upstream:
+          # code.desktop). Point it at our desktop file so the shell matches windows to
+          # Code Caged (icon, taskbar grouping) instead of a native VSCode install.
+          # package.json is not among the files VSCode integrity-checks (product.json "checksums").
+          - sed -i -E 's/("desktopName"[[:space:]]*:[[:space:]]*")[^"]*"/\1io.github.davidedg.CodeCaged.desktop"/' vscode/resources/app/package.json
+      - type: file
+        path: code.sh
+      - type: file
+        path: io.github.davidedg.CodeCaged.desktop
+      - type: file
+        path: io.github.davidedg.CodeCaged-url-handler.desktop
+      - type: file
+        path: io.github.davidedg.CodeCaged.metainfo.xml
+      - type: file
+        path: icons/io.github.davidedg.CodeCaged.svg

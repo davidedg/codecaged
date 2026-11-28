@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Code Caged
+GenericName=Text Editor
+Comment=Visual Studio Code in a hardened Flatpak sandbox (Remote-SSH client)
+Exec=code %F
+Icon=io.github.davidedg.CodeCaged
+StartupNotify=true
+StartupWMClass=io.github.davidedg.CodeCaged
+Categories=Development;IDE;TextEditor;
+Keywords=vscode;code;editor;sandbox;remote;ssh;
+Actions=new-empty-window;
+
+[Desktop Action new-empty-window]
+Name=New Empty Window
+Exec=code --new-window
+Icon=io.github.davidedg.CodeCaged

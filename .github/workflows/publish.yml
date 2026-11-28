@@ -1,0 +1,134 @@
+# Publish Code Caged only when there is something new to ship:
+#   - a new VSCode release (checked every 8 hours, or on manual run), or
+#   - a push to main that changes files that end up in the app (manifest, launcher,
+#     desktop files, metainfo, icon), or
+#   - the published repo is missing (first run, or the Pages site was lost).
+# Otherwise nothing is rebuilt, so users are not offered empty updates.
+#
+# On publish: verify Microsoft's RPM signature, bump the manifest (commit), build the
+# Flatpak, sign it and deploy the OSTree repo to GitHub Pages.
+#
+# Required repository settings:
+#   Settings > Pages > Source: "GitHub Actions"
+#   Secret   GPG_PRIVATE_KEY : armored private key used to sign the repo (no passphrase)
+#   Variable GPG_KEY_ID      : its fingerprint
+name: publish
+
+on:
+  schedule:
+    - cron: '17 */8 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - io.github.davidedg.CodeCaged.yaml
+      - code.sh
+      - '*.desktop'
+      - io.github.davidedg.CodeCaged.metainfo.xml
+      - icons/io.github.davidedg.CodeCaged.svg
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        name: Is there something new to publish?
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then
+            echo "packaging files changed"; echo "build=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          rc=0; ./update-manifest.py --check io.github.davidedg.CodeCaged.yaml || rc=$?
+          case $rc in
+            0) build=true ;;
+            2) build=false ;;
+            *) exit 1 ;;
+          esac
+          # Bootstrap / self-heal: publish if the Pages repo does not exist (first run, or site lost).
+          site="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/repo/summary"
+          if [ "$build" = false ] && ! curl -sfI "$site" >/dev/null; then
+            echo "published repo not found at $site"; build=true
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # push the manifest bump
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    container:
+      image: registry.fedoraproject.org/fedora:45
+      options: --privileged   # flatpak-builder needs bubblewrap / user namespaces
+    env:
+      GNUPGHOME: /tmp/gnupg
+      SITE: /tmp/site
+      WORKDIR: /tmp/work
+    steps:
+      - name: Install tools
+        run: dnf install -y --setopt=install_weak_deps=False git flatpak flatpak-builder rpm python3 gnupg2 ostree
+
+      - uses: actions/checkout@v4
+
+      - name: Update manifest (download, sha256 + Microsoft signature check)
+        id: update
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          rc=0; version=$(./update-manifest.py io.github.davidedg.CodeCaged.yaml) || rc=$?
+          case $rc in 0|2) ;; *) exit 1 ;; esac
+          echo "changed=$([ $rc = 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Commit manifest bump
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am "Update VSCode to ${{ steps.update.outputs.version }}"
+          git push
+
+      - name: Import signing key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          install -d -m700 "$GNUPGHOME"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          gpg --batch --list-secret-keys "${{ vars.GPG_KEY_ID }}" >/dev/null
+
+      - name: Cache Flatpak runtimes
+        uses: actions/cache@v4
+        with:
+          path: /github/home/.local/share/flatpak
+          key: flatpak-${{ hashFiles('io.github.davidedg.CodeCaged.yaml') }}
+          restore-keys: flatpak-
+
+      - name: Build and sign
+        env:
+          GPG_KEY: ${{ vars.GPG_KEY_ID }}
+          GPG_HOMEDIR: /tmp/gnupg
+        # The manifest is already current; build.sh builds because $SITE/repo is empty.
+        run: REPO="$SITE/repo" ./build.sh
+
+      - name: Assemble site
+        run: ci/make-site.sh "$SITE" "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" "${{ vars.GPG_KEY_ID }}"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: /tmp/site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
