@@ -8,10 +8,10 @@ After=network-online.target
 [Service]
 Type=oneshot
 # Unprivileged build user that owns the sources, the signing key and the repo.
-User=claude
-WorkingDirectory=/home/claude/codecaged
+User=codecaged
+WorkingDirectory=/home/codecaged/codecaged
 Environment=REPO=/srv/codecaged/repo
-Environment=GPG_KEY=A6C2961FADBB8D1C7C2B4865FA4649612CD20008
+Environment=GPG_KEY=<signing key fingerprint>
 # Via bash: SELinux does not let systemd exec a script labelled user_home_t directly.
-ExecStart=/usr/bin/bash /home/claude/codecaged/build.sh
+ExecStart=/usr/bin/bash /home/codecaged/codecaged/build.sh
 Nice=10
