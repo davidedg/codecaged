@@ -21,7 +21,8 @@ duplicate / trademark rules make it ineligible — don't propose it).
 | `*.desktop`, `*.metainfo.xml`, `icons/` | desktop integration / AppStream |
 | `update-manifest.py` | queries Microsoft's update API, downloads RPM, verifies sha256 + OpenPGP signature, bumps url/sha256/size |
 | `microsoft.asc` | pinned Microsoft release key (fingerprint hardcoded in `update-manifest.py`) |
-| `build.sh` | update (if needed) → `flatpak-builder` → signed OSTree repo |
+| `build.sh` | update (if needed) → `flatpak-builder` → signed OSTree repo (`--no-sign`: unsigned, for `ci/sign-repo.sh`) |
+| `ci/sign-repo.sh` | signs every ref + summary + static deltas of an unsigned repo, then verifies it with the public key only |
 | `ci/make-site.sh` | builds the Pages site (`.flatpakrepo`, `.flatpakref`, key, `index.html`, `published.json`) |
 | `ci/publish-state.py` | writes `published.json` (state of the published build) and compares it with Microsoft's latest release and the packaging files: decides whether CI publishes |
 | `.github/workflows/publish.yml` | 8-hourly check → build → deploy to Pages → commit bump / verify |
@@ -129,8 +130,19 @@ Testing pitfalls:
 `.github/workflows/publish.yml` needs, in the repository settings:
 
 - Pages source: **GitHub Actions**
-- Secret `GPG_PRIVATE_KEY`: armored private signing key (no passphrase)
-- Variable `GPG_KEY_ID`: its fingerprint (must match the README *Signing key* section)
+- Environment **`signing`**, deployment branches limited to `main`, holding the secret
+  `GPG_PRIVATE_KEY` (armored private signing key, no passphrase). Not a repository
+  secret: workflows on other branches must not be able to read it.
+- Repository variable `GPG_KEY_ID`: its fingerprint (public; must match the README
+  *Signing key* section)
+
+**Signing-key exposure is kept minimal**: the `build` job uses `environment: signing`
+with `deployment: false` (no deployment record), builds with `build.sh --no-sign`, and
+only the "Sign and verify repository" step gets the secret, after flatpak-builder and
+all downloads. It imports the key, runs `ci/sign-repo.sh` (fails unless everything
+verifies with the public key alone) and deletes the secret key even on failure. Keep
+it that way: never put the secret in job-level `env:`, in a `${{ }}` inside `run:`,
+or in any other step, and never print anything derived from it.
 
 Jobs: `check` (compare with the live `published.json`) → `build` (Fedora container,
 read-only token: update-manifest + build + sign + site) → `deploy` (Pages, one retry)

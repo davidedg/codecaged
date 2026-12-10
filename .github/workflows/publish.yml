@@ -10,15 +10,16 @@
 # Otherwise nothing is rebuilt, so users are not offered empty updates. A build or deploy
 # that fails half-way is retried by the next check, because the site still shows the old state.
 #
-# Jobs: check -> build (container: verify Microsoft's RPM, build, sign, assemble site; no
-# write access) -> deploy (GitHub Pages, one retry) -> commit (the manifest bump goes to
+# Jobs: check -> build (container, no write access: verify Microsoft's RPM, build
+# unsigned, then sign + verify in one step, assemble site) -> deploy (GitHub Pages, one retry) -> commit (the manifest bump goes to
 # main only after a successful deploy) and verify (waits until the new build is served).
 # "Re-run failed jobs" on deploy redeploys the same signed artifact.
 #
 # Required repository settings:
 #   Settings > Pages > Source: "GitHub Actions"
-#   Repository secret   GPG_PRIVATE_KEY : armored private key used to sign the repo (no passphrase)
-#   Repository variable GPG_KEY_ID      : its fingerprint
+#   Environment "signing", deployment branches: main only
+#     Environment secret GPG_PRIVATE_KEY : armored private key used to sign the repo (no passphrase)
+#   Repository variable GPG_KEY_ID       : its fingerprint (public)
 # Actions are pinned to commit SHAs; Dependabot (.github/dependabot.yml) proposes updates.
 name: publish
 
@@ -90,6 +91,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    # Holds GPG_PRIVATE_KEY; usable from main only. No deployment record: this job signs,
+    # the deploy job deploys.
+    environment:
+      name: signing
+      deployment: false
     container:
       image: registry.fedoraproject.org/fedora:45
       options: --privileged   # flatpak-builder needs bubblewrap / user namespaces
@@ -110,18 +116,6 @@ jobs:
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - name: Import signing key
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          GPG_KEY_ID: ${{ vars.GPG_KEY_ID }}
-        run: |
-          if [ -z "$GPG_PRIVATE_KEY" ] || [ -z "$GPG_KEY_ID" ]; then
-            echo "::error::repository secret GPG_PRIVATE_KEY or variable GPG_KEY_ID is not set"; exit 1
-          fi
-          install -d -m700 "$GNUPGHOME"
-          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
-          gpg --batch --list-secret-keys "$GPG_KEY_ID" >/dev/null
-
       # Keyed on the runtime lines only (not the whole manifest, which changes at every
       # VSCode bump), refreshed monthly to pick up runtime updates.
       - name: Flatpak cache key
@@ -140,17 +134,45 @@ jobs:
 
       # build.sh runs update-manifest.py (download, sha256 + Microsoft signature check, bump
       # if newer) exactly once, and builds because $SITE/repo is empty: what gets committed
-      # later is exactly what was built.
-      - name: Build and sign
+      # later is exactly what was built. No signing key exists yet at this point.
+      - name: Build (unsigned)
+        run: REPO="$SITE/repo" ./build.sh --no-sign
+
+      # The ONLY step that sees the private key. It runs after flatpak-builder and all
+      # downloads, verifies the result with the public key alone, and deletes the secret
+      # key before ending (the public key stays for make-site.sh).
+      - name: Sign and verify repository
         env:
-          GPG_KEY: ${{ vars.GPG_KEY_ID }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_KEY_ID: ${{ vars.GPG_KEY_ID }}
           GPG_HOMEDIR: /tmp/gnupg
-        run: REPO="$SITE/repo" ./build.sh
+        run: |
+          set +x
+          if [ -z "$GPG_PRIVATE_KEY" ] || [ -z "$GPG_KEY_ID" ]; then
+            echo "::error::secret GPG_PRIVATE_KEY (environment signing) or variable GPG_KEY_ID is not set"; exit 1
+          fi
+          install -d -m700 "$GNUPGHOME"
+          drop_secret() {
+            gpg --batch --yes --delete-secret-keys "$GPG_KEY_ID" >/dev/null 2>&1 || true
+            gpgconf --kill all
+          }
+          trap drop_secret EXIT
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --quiet --import
+          unset GPG_PRIVATE_KEY
+          ci/sign-repo.sh "$SITE/repo" "$GPG_KEY_ID"
+          drop_secret; trap - EXIT
+          if gpg --batch --list-secret-keys "$GPG_KEY_ID" >/dev/null 2>&1; then
+            echo "::error::the secret key is still in the keyring"; exit 1
+          fi
 
       - name: Assemble site
         env:
           GPG_KEY_ID: ${{ vars.GPG_KEY_ID }}
         run: ci/make-site.sh "$SITE" "$SITE_URL" "$GPG_KEY_ID"
+
+      - name: Remove keyring
+        if: always()
+        run: rm -rf "$GNUPGHOME"
 
       # The bump is committed here only locally; the commit job applies it to main after
       # a successful deploy.
