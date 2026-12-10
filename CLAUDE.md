@@ -152,7 +152,9 @@ before pushing**. Those bot commits also keep the scheduled workflow alive (GitH
 disables schedules after 60 days without repo activity).
 
 - Manual run: `gh workflow run publish` (publishes only if something changed);
-  `gh workflow run publish -f force=true` rebuilds anyway.
+  `gh workflow run publish -f force=true` rebuilds anyway;
+  `gh workflow run publish -f force=true -f dry_run=true` builds, signs with the real
+  key and verifies, but does not deploy or commit (test CI changes without publishing).
 - A failed build or deploy needs no action: the next check sees the old state and
   retries. "Re-run failed jobs" on `deploy` redeploys the same signed artifact (kept 7 days).
 - Pages is behind a CDN (`max-age=600`): `published.json` can be up to 10 minutes old.

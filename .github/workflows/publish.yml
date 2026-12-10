@@ -7,6 +7,7 @@
 #   - the packaging files (the `paths:` filter below) differ from the published build, or
 #   - published.json is missing or unreadable as a state (first run, site lost), or
 #   - a manual run asks for it: gh workflow run publish -f force=true
+# Pipeline test without publishing: gh workflow run publish -f force=true -f dry_run=true
 # Otherwise nothing is rebuilt, so users are not offered empty updates. A build or deploy
 # that fails half-way is retried by the next check, because the site still shows the old state.
 #
@@ -30,6 +31,10 @@ on:
     inputs:
       force:
         description: Rebuild and republish even if the published build is current
+        type: boolean
+        default: false
+      dry_run:
+        description: Build and sign (with the real key) and verify, but do not deploy or commit
         type: boolean
         default: false
   push:
@@ -208,6 +213,9 @@ jobs:
 
   deploy:
     needs: build
+    # Null on schedule/push runs, so !null = true: only a manual dry run skips the deploy
+    # (and with it commit and verify).
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
