@@ -1,6 +1,7 @@
 #!/bin/bash
 # Assemble the static site published on GitHub Pages around an already built,
 # signed OSTree repo:  SITE/repo/  +  .flatpakrepo / .flatpakref / public key / index.html
+# + published.json (state of this build, see ci/publish-state.py)
 #
 #   make-site.sh SITE_DIR BASE_URL GPG_KEY
 #     SITE_DIR  directory that already contains repo/ (built by build.sh with REPO=SITE_DIR/repo)
@@ -8,7 +9,7 @@
 #     GPG_KEY   signing key id (its PUBLIC part is embedded in the descriptor files)
 # Env: GNUPGHOME is honoured by gpg.
 set -euo pipefail
-SITE=$1; BASE=${2%/}; KEY=$3
+SITE=$(cd "$1" && pwd); BASE=${2%/}; KEY=$3
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 APP_ID=io.github.davidedg.CodeCaged
 [[ -f $SITE/repo/summary ]] || { echo "make-site: $SITE/repo is not a built repo" >&2; exit 1; }
@@ -58,7 +59,16 @@ flatpak install codecaged $APP_ID</pre>
 <p>Current build: VSCode $VERSION, commit <code>${COMMIT:0:12}</code>.<br>
 Repository signing key fingerprint: <code>$FPR</code>
 (<a href="codecaged.asc">codecaged.asc</a>). Check it before adding the remote.</p>
-<p><small>Not affiliated with or endorsed by Microsoft. VSCode is downloaded from Microsoft at install time.</small></p>
+<p><small>Build state: <a href="published.json">published.json</a>.
+Not affiliated with or endorsed by Microsoft. VSCode is downloaded from Microsoft at install time.</small></p>
 </html>
 EOF
+
+# Machine-readable state of this build: the workflow's check job compares it with
+# Microsoft's latest release and the packaging files, so it must describe exactly this site.
+"$HERE/ci/publish-state.py" write "$SITE/published.json" --ostree-commit "$COMMIT"
+# Self-check: reading it back must say "current" (exit 2). If writer and checker ever
+# disagreed, every scheduled run would rebuild: fail here instead.
+rc=0; "$HERE/ci/publish-state.py" check --against manifest --published-url "file://$SITE/published.json" || rc=$?
+[[ $rc == 2 ]] || { echo "make-site: published.json self-check failed (rc=$rc)" >&2; exit 1; }
 echo "make-site: site ready in $SITE (VSCode $VERSION, key $FPR)"

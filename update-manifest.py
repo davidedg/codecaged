@@ -15,12 +15,15 @@ Stdlib only; needs `rpmkeys` (rpm) on the build host.
 """
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 API = "https://update.code.visualstudio.com/api/update/linux-rpm-x64/stable/latest"
@@ -40,12 +43,38 @@ def log(msg):
     print(f"update-manifest: {msg}", file=sys.stderr)
 
 
-def fetch_json(url):
+RETRY_DELAYS = (5, 15)  # seconds to wait before the 2nd and 3rd attempt
+
+
+def retry(fn, *args):
+    """Call fn(*args), retrying transient network errors (5xx/429, timeouts, resets,
+    truncated responses).
+    Other HTTP errors (e.g. 404) are raised at once."""
+    for attempt, delay in enumerate((*RETRY_DELAYS, None), 1):
+        try:
+            return fn(*args)
+        except urllib.error.HTTPError as e:  # subclass of URLError: must come first
+            if delay is None or not (e.code >= 500 or e.code == 429):
+                raise
+            err = e
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
+            if delay is None:
+                raise
+            err = e
+        log(f"attempt {attempt} failed ({err}), retrying in {delay}s")
+        time.sleep(delay)
+
+
+def _fetch_json(url):
     with urllib.request.urlopen(url, timeout=30) as r:
         return json.load(r)
 
 
-def download(url, dest):
+def fetch_json(url):
+    return retry(_fetch_json, url)
+
+
+def _download(url, dest):
     tmp = dest + ".part"
     h = hashlib.sha256()
     size = 0
@@ -56,6 +85,10 @@ def download(url, dest):
             size += len(chunk)
     os.replace(tmp, dest)
     return h.hexdigest(), size
+
+
+def download(url, dest):
+    return retry(_download, url, dest)  # each attempt restarts from scratch (.part is truncated)
 
 
 def sha256_file(path):

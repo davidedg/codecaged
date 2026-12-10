@@ -1,25 +1,39 @@
-# Publish Code Caged only when there is something new to ship:
-#   - a new VSCode release (checked every 8 hours, or on manual run), or
-#   - a push to main that changes files that end up in the app (manifest, launcher,
-#     desktop files, metainfo, icon), or
-#   - the published repo is missing (first run, or the Pages site was lost).
-# Otherwise nothing is rebuilt, so users are not offered empty updates.
+# Publish Code Caged only when what is live differs from what should be live.
 #
-# On publish: verify Microsoft's RPM signature, bump the manifest (commit), build the
-# Flatpak, sign it and deploy the OSTree repo to GitHub Pages.
+# The state of truth is the live site's published.json (written by ci/make-site.sh), not
+# the manifest in git. The check job rebuilds when:
+#   - Microsoft's latest VSCode release differs from the published one (checked every 8
+#     hours, on manual run, and on push), or
+#   - the packaging files (the `paths:` filter below) differ from the published build, or
+#   - published.json is missing or unreadable as a state (first run, site lost), or
+#   - a manual run asks for it: gh workflow run publish -f force=true
+# Otherwise nothing is rebuilt, so users are not offered empty updates. A build or deploy
+# that fails half-way is retried by the next check, because the site still shows the old state.
+#
+# Jobs: check -> build (container: verify Microsoft's RPM, build, sign, assemble site; no
+# write access) -> deploy (GitHub Pages, one retry) -> commit (the manifest bump goes to
+# main only after a successful deploy) and verify (waits until the new build is served).
+# "Re-run failed jobs" on deploy redeploys the same signed artifact.
 #
 # Required repository settings:
 #   Settings > Pages > Source: "GitHub Actions"
-#   Secret   GPG_PRIVATE_KEY : armored private key used to sign the repo (no passphrase)
-#   Variable GPG_KEY_ID      : its fingerprint
+#   Repository secret   GPG_PRIVATE_KEY : armored private key used to sign the repo (no passphrase)
+#   Repository variable GPG_KEY_ID      : its fingerprint
+# Actions are pinned to commit SHAs; Dependabot (.github/dependabot.yml) proposes updates.
 name: publish
 
 on:
   schedule:
     - cron: '17 */8 * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild and republish even if the published build is current
+        type: boolean
+        default: false
   push:
     branches: [main]
+    # Files that end up in the app. MUST match PACKAGING_FILES in ci/publish-state.py.
     paths:
       - io.github.davidedg.CodeCaged.yaml
       - code.sh
@@ -34,43 +48,48 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+  MANIFEST: io.github.davidedg.CodeCaged.yaml
+  # Silence git's "initial branch name" hint in actions/checkout.
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   check:
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.check.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: check
         name: Is there something new to publish?
+        env:
+          FORCE: ${{ inputs.force }}
         run: |
-          if [ "${{ github.event_name }}" = push ]; then
-            echo "packaging files changed"; echo "build=true" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          rc=0; ./update-manifest.py --check io.github.davidedg.CodeCaged.yaml || rc=$?
-          case $rc in
-            0) build=true ;;
-            2) build=false ;;
-            *) exit 1 ;;
-          esac
-          # Bootstrap / self-heal: publish if the Pages repo does not exist (first run, or site lost).
-          site="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/repo/summary"
-          if [ "$build" = false ] && ! curl -sfI "$site" >/dev/null; then
-            echo "published repo not found at $site"; build=true
+          if [ "$FORCE" = true ]; then
+            echo "forced by manual run"; build=true
+          else
+            rc=0; ci/publish-state.py check --published-url "$SITE_URL/published.json" || rc=$?
+            case $rc in
+              0) build=true ;;
+              2) build=false ;;
+              *) exit 1 ;;
+            esac
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
 
-  publish:
+  build:
     needs: check
     if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # push the manifest bump
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      contents: read
     container:
       image: registry.fedoraproject.org/fedora:45
       options: --privileged   # flatpak-builder needs bubblewrap / user namespaces
@@ -78,57 +97,165 @@ jobs:
       GNUPGHOME: /tmp/gnupg
       SITE: /tmp/site
       WORKDIR: /tmp/work
+    outputs:
+      changed: ${{ steps.state.outputs.changed }}
+      version: ${{ steps.state.outputs.version }}
+      ostree_commit: ${{ steps.state.outputs.ostree_commit }}
     steps:
       - name: Install tools
         run: dnf install -y --setopt=install_weak_deps=False git flatpak flatpak-builder rpm python3 gnupg2 ostree
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Update manifest (download, sha256 + Microsoft signature check)
-        id: update
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          rc=0; version=$(./update-manifest.py io.github.davidedg.CodeCaged.yaml) || rc=$?
-          case $rc in 0|2) ;; *) exit 1 ;; esac
-          echo "changed=$([ $rc = 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Commit manifest bump
-        if: steps.update.outputs.changed == 'true'
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -am "Update VSCode to ${{ steps.update.outputs.version }}"
-          git push
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Import signing key
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_KEY_ID: ${{ vars.GPG_KEY_ID }}
         run: |
+          if [ -z "$GPG_PRIVATE_KEY" ] || [ -z "$GPG_KEY_ID" ]; then
+            echo "::error::repository secret GPG_PRIVATE_KEY or variable GPG_KEY_ID is not set"; exit 1
+          fi
           install -d -m700 "$GNUPGHOME"
           printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
-          gpg --batch --list-secret-keys "${{ vars.GPG_KEY_ID }}" >/dev/null
+          gpg --batch --list-secret-keys "$GPG_KEY_ID" >/dev/null
+
+      # Keyed on the runtime lines only (not the whole manifest, which changes at every
+      # VSCode bump), refreshed monthly to pick up runtime updates.
+      - name: Flatpak cache key
+        id: cachekey
+        run: |
+          h=$(grep -E '^(runtime|runtime-version|sdk|base|base-version):' "$MANIFEST" | sha256sum | cut -c1-16)
+          echo "prefix=flatpak-$h-" >> "$GITHUB_OUTPUT"
+          echo "key=flatpak-$h-$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Flatpak runtimes
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /github/home/.local/share/flatpak
-          key: flatpak-${{ hashFiles('io.github.davidedg.CodeCaged.yaml') }}
-          restore-keys: flatpak-
+          key: ${{ steps.cachekey.outputs.key }}
+          restore-keys: ${{ steps.cachekey.outputs.prefix }}
 
+      # build.sh runs update-manifest.py (download, sha256 + Microsoft signature check, bump
+      # if newer) exactly once, and builds because $SITE/repo is empty: what gets committed
+      # later is exactly what was built.
       - name: Build and sign
         env:
           GPG_KEY: ${{ vars.GPG_KEY_ID }}
           GPG_HOMEDIR: /tmp/gnupg
-        # The manifest is already current; build.sh builds because $SITE/repo is empty.
         run: REPO="$SITE/repo" ./build.sh
 
       - name: Assemble site
-        run: ci/make-site.sh "$SITE" "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" "${{ vars.GPG_KEY_ID }}"
+        env:
+          GPG_KEY_ID: ${{ vars.GPG_KEY_ID }}
+        run: ci/make-site.sh "$SITE" "$SITE_URL" "$GPG_KEY_ID"
 
-      - uses: actions/upload-pages-artifact@v3
+      # The bump is committed here only locally; the commit job applies it to main after
+      # a successful deploy.
+      - name: Record build state
+        id: state
+        run: |
+          get() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SITE/published.json" "$1"; }
+          version=$(get version)
+          { echo "version=$version"; echo "ostree_commit=$(get ostree_commit)"; } >> "$GITHUB_OUTPUT"
+          if git diff --quiet -- "$MANIFEST"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit -q -m "Update VSCode to $version" -- "$MANIFEST"
+            git format-patch -1 --full-index --stdout > /tmp/bump.patch
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload manifest bump
+        if: steps.state.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manifest-bump
+          path: /tmp/bump.patch
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: /tmp/site
+          retention-days: 7
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy-retry.outputs.page_url }}
+    steps:
+      # Right after an upload the artifact is sometimes not listed yet ("No artifacts named
+      # github-pages"): retry once after a pause.
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        continue-on-error: true
+      - name: Wait before retrying the deployment
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+      - id: deploy-retry
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  commit:
+    needs: [build, deploy]
+    if: needs.build.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # push the manifest bump
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: manifest-bump
+          path: ${{ runner.temp }}/bump
+      - name: Commit manifest bump to main
+        env:
+          PATCH: ${{ runner.temp }}/bump/bump.patch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git apply --check -R "$PATCH" 2>/dev/null; then
+            echo "the bump is already on main"; exit 0
+          fi
+          git am -3 "$PATCH"
+          for i in 1 2 3; do
+            if [ "$i" != 1 ]; then sleep $((i * 10)); git pull --rebase origin main; fi
+            git push origin HEAD:main && exit 0
+          done
+          exit 1
+
+  verify:
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    steps:
+      # Pages is served through a CDN (max-age 600): wait up to 15 minutes. The concurrency
+      # group stays busy meanwhile, so the next check reads the new state.
+      - name: Wait until the new build is served
+        env:
+          EXPECTED: ${{ needs.build.outputs.ostree_commit }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          for _ in $(seq 1 30); do
+            live=$(curl -fsS "$SITE_URL/published.json" | jq -r .ostree_commit 2>/dev/null || true)
+            if [ "$live" = "$EXPECTED" ]; then
+              curl -fsSI "$SITE_URL/repo/summary" >/dev/null
+              curl -fsSI "$SITE_URL/repo/summary.sig" >/dev/null
+              echo "live: VSCode $VERSION, ostree commit $EXPECTED"; exit 0
+            fi
+            echo "served ostree commit: ${live:-none}, waiting for $EXPECTED"
+            sleep 30
+          done
+          echo "::error::the site still does not serve ostree commit $EXPECTED"; exit 1

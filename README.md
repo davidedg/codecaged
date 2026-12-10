@@ -74,11 +74,14 @@ xdg-mime default io.github.davidedg.CodeCaged-url-handler.desktop x-scheme-handl
   fingerprint `BC52 8686 B50D 79E3 39D3 721C EB3E 94AD BE12 29CF`, checked in an
   isolated keyring), and only then bumps the manifest.
 - [`build.sh`](build.sh) builds the Flatpak and publishes it into a GPG-signed OSTree repo.
-- [`.github/workflows/publish.yml`](.github/workflows/publish.yml) checks every 8 hours;
-  when there is a new release it verifies, commits the bump, builds, signs and deploys
-  the repo to GitHub Pages ([`ci/make-site.sh`](ci/make-site.sh)). It also republishes
-  when a push changes the packaging itself. Nothing is republished otherwise, so you
-  are never offered empty updates.
+- [`.github/workflows/publish.yml`](.github/workflows/publish.yml) checks every 8 hours
+  whether the published build (described by
+  [`published.json`](https://davidedg.github.io/codecaged/published.json), see
+  [`ci/publish-state.py`](ci/publish-state.py)) still matches Microsoft's latest release
+  and the packaging in this repository. If not, it verifies the new release, builds,
+  signs and deploys the repo to GitHub Pages ([`ci/make-site.sh`](ci/make-site.sh)), and
+  only then commits the manifest bump. A run that fails half-way is retried at the next
+  check. Nothing is republished otherwise, so you are never offered empty updates.
 - Microsoft's binaries reach the update API about a day before the GitHub release tag,
   so the API, not GitHub releases, is the trigger. This follows Microsoft's releases
   in real time, instead of waiting for someone to repackage them.
