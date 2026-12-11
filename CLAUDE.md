@@ -34,7 +34,8 @@ duplicate / trademark rules make it ineligible — don't propose it).
 - **Permissions stay minimal.** Never add `--filesystem=*`, `--socket=x11|fallback-x11|pulseaudio|ssh-auth|gpg-agent`,
   `--talk-name=*`, `--system-talk-name=*`, `--device=all`, `--allow=devel`, `--share=ipc`
   or `org.freedesktop.Flatpak` access. Any change to `finish-args` must be justified in
-  a manifest comment and reflected in the README permissions table **and** the metainfo.
+  a manifest comment and reflected in the README permissions table, the metainfo **and** the
+  "What it can use / can't reach" lists of the Pages index.html (`ci/make-site.sh`).
 - **No empty republishes.** The live site's `published.json` is the state of truth, not
   the manifest in git. The workflow rebuilds only when Microsoft's latest release differs
   from the published one, when the packaging files differ from the published build

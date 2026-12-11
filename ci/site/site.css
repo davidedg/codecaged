@@ -1,0 +1,78 @@
+:root {
+  --bg: #111A30;        /* icon tile, bottom */
+  --surface: #1A2745;
+  --line: #2E3F66;
+  --steel: #C9D2E0;     /* icon bars */
+  --text: #DDE3EC;
+  --muted: #9DAAC0;
+  --link: #5CB2FF;      /* icon glyph: interactive elements only */
+  --sans: "Inter", "Segoe UI Variable Text", "Segoe UI", "Noto Sans", "Cantarell", "Helvetica Neue", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Mono", "Noto Sans Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #F3F5F8; --surface: #FFFFFF; --line: #C9D2E0; --steel: #24365E;
+    --text: #14203A; --muted: #4F5D75; --link: #1559A8;
+  }
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--text); font: 17px/1.55 var(--sans); -webkit-text-size-adjust: 100%; }
+body { max-width: 44rem; margin: 0 auto; padding: 3.5rem 1.25rem 3rem; }
+a { color: var(--link); text-underline-offset: .18em; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 3px; }
+code, pre, .fpr { font-family: var(--mono); font-size: .88em; }
+
+/* Header */
+header { display: grid; grid-template-columns: auto 1fr; column-gap: 1.1rem; align-items: center; }
+header img { width: 72px; height: 72px; grid-row: span 2; align-self: start; margin-top: .2rem; }
+h1 { margin: 0; font-size: 2.6rem; line-height: 1.05; letter-spacing: -.02em; font-weight: 700; }
+.lede { margin: .35rem 0 0; color: var(--muted); font-size: 1.06rem; max-width: 34em; }
+
+/* The cage: the one bold element */
+.cage { margin: 2.75rem 0 3.25rem; display: grid; grid-template-columns: 1fr 52px 1fr; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.cage section { padding: 1.25rem 1.4rem 1.35rem; }
+.cage .inside { background: var(--surface); }
+.cage h2 { margin: 0 0 .6rem; font-size: 1rem; font-weight: 650; letter-spacing: 0; }
+.cage ul { margin: 0; padding: 0; list-style: none; }
+.cage li { padding: .22rem 0; }
+.cage .note { margin: .9rem 0 0; font-size: .86rem; color: var(--muted); }
+.bars {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 9px, var(--steel) 9px 12.5px, transparent 12.5px 17px),
+    var(--bg);
+  border-left: 1px solid var(--line); border-right: 1px solid var(--line);
+}
+
+/* Install */
+h2.section { font-size: 1.55rem; margin: 0 0 1.25rem; letter-spacing: -.01em; }
+ol.steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+ol.steps > li { counter-increment: step; position: relative; padding-left: 2.6rem; margin-bottom: 2rem; }
+ol.steps > li::before {
+  content: counter(step); position: absolute; left: 0; top: .05rem;
+  width: 1.75rem; height: 1.75rem; border-radius: 50%; border: 1.5px solid var(--steel);
+  display: grid; place-items: center; font-size: .9rem; font-weight: 650;
+}
+.steps h3 { margin: 0 0 .4rem; font-size: 1.12rem; }
+.steps p { margin: .4rem 0; }
+.fpr { display: block; margin: .6rem 0; padding: .7rem .9rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; font-size: 1.05rem; letter-spacing: .02em; white-space: pre-wrap; word-spacing: .15em; }
+.cmd { position: relative; margin: .6rem 0; }
+.cmd pre { margin: 0; padding: .8rem 5.2rem .8rem .9rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.cmd button {
+  position: absolute; top: .5rem; right: .5rem; font: 600 .82rem/1 var(--sans);
+  padding: .45rem .7rem; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+}
+.cmd button:hover { border-color: var(--steel); }
+.alt { color: var(--muted); font-size: .95rem; }
+
+footer { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .86rem; }
+footer p { margin: .35rem 0; }
+
+@media (max-width: 600px) {
+  html { font-size: 16px; }
+  body { padding-top: 2rem; }
+  h1 { font-size: 2.1rem; }
+  header img { width: 56px; height: 56px; }
+  .cage { grid-template-columns: 1fr; }
+  .cmd pre { white-space: pre; overflow-x: auto; overflow-wrap: normal; padding-right: .9rem; padding-top: 2.8rem; }
+  .bars { height: 28px; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+}

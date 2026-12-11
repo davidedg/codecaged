@@ -1,0 +1,70 @@
+<!doctype html>
+<!-- Template for the Pages index: ci/make-site.sh replaces @BASE@ @APP_ID@ @VERSION@ @COMMIT@ @FPR@.
+     The permission lists are hand-written: keep them in step with finish-args in the manifest. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Code Caged</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script src="copy.js" defer></script>
+
+<header>
+  <img src="icon.svg" alt="">
+  <h1>Code Caged</h1>
+  <p class="lede">Microsoft's Visual Studio Code in a Flatpak with a minimal, fixed set of permissions, so a compromised extension can't reach the rest of your desktop.</p>
+</header>
+
+<div class="cage">
+  <section class="inside">
+    <h2>What it can use</h2>
+    <ul>
+      <li>The network, for Remote-SSH</li>
+      <li>A Wayland window and the GPU</li>
+      <li>Its own settings and extensions</li>
+      <li>A separate SSH folder</li>
+    </ul>
+  </section>
+  <div class="bars" aria-hidden="true"></div>
+  <section class="outside">
+    <h2>What it can't reach</h2>
+    <ul>
+      <li>Your home directory and host files</li>
+      <li>Your SSH and GPG agents</li>
+      <li>Your desktop keyring</li>
+      <li>X11, audio, microphone and webcam</li>
+      <li>Commands on the host</li>
+    </ul>
+    <p class="note">Full list and trade-offs in the <a href="https://github.com/davidedg/codecaged#what-the-sandbox-allows">README</a>.</p>
+  </section>
+</div>
+
+<main>
+  <h2 class="section">Install</h2>
+  <ol class="steps">
+    <li>
+      <h3>Check the signing key</h3>
+      <p>This repository is signed with this key:</p>
+      <span class="fpr">@FPR@</span>
+      <p>Compare it with the fingerprint in the <a href="https://github.com/davidedg/codecaged#signing-key">README on GitHub</a>, which is hosted separately from this page. Public key: <a href="codecaged.asc">codecaged.asc</a>.</p>
+    </li>
+    <li>
+      <h3>Add the repository</h3>
+      <div class="cmd"><pre>flatpak remote-add --if-not-exists codecaged \
+  @BASE@/codecaged.flatpakrepo</pre></div>
+    </li>
+    <li>
+      <h3>Install Code Caged</h3>
+      <div class="cmd"><pre>flatpak install codecaged @APP_ID@</pre></div>
+      <p class="alt">Or open <a href="@APP_ID@.flatpakref">@APP_ID@.flatpakref</a> with your software center. VSCode itself is downloaded from Microsoft during installation.</p>
+    </li>
+  </ol>
+</main>
+
+<footer>
+  <p>Current build: VSCode @VERSION@, OSTree commit <code>@COMMIT@</code>. Build state: <a href="published.json">published.json</a>.</p>
+  <p>Not affiliated with or endorsed by Microsoft. Source: <a href="https://github.com/davidedg/codecaged">github.com/davidedg/codecaged</a>.</p>
+</footer>
+</html>
