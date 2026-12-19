@@ -59,9 +59,9 @@ modules:
       - type: extra-data
         filename: code.rpm
         only-arches: [x86_64]
-        url: https://vscode.download.prss.microsoft.com/dbazure/download/stable/b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97/code-1.151.0-1797318065.el8.x86_64.rpm
-        sha256: 53bb95e5f4adf4acc1ab0a482da13086a67da9ec23b1203eafc82b2610ed538a
-        size: 363606068
+        url: https://vscode.download.prss.microsoft.com/dbazure/download/stable/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/code-1.151.1-1797643298.el8.x86_64.rpm
+        sha256: 0337178c493f81f19c1ceef210f48143367d5f81a1734f1cda08b866b03c2de8
+        size: 363624962
         # Also understood by flatpak-external-data-checker (Flathub tooling).
         x-checker-data:
           type: json
